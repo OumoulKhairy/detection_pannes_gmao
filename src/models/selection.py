@@ -62,16 +62,16 @@ def evaluer_configuration(snap, plis, features, taux_neg=0.25, params=None):
     return pd.DataFrame(sorties)
 
 
-def ablation_par_groupes(snap, plis, groupes_complets, groupes_base, journal=print):
+def ablation_par_groupes(snap, plis, groupes_complets, groupes_base, journal=print, avec_ajouts=True, retraits=None):
     """Deux tableaux : (1) retrait d'un groupe à la fois à partir de l'ensemble complet ;
     (2) ajout d'un groupe à la base. Retourne le détail par pli et le résumé (moyenne sur les plis)."""
     lignes = []
     tout = variables_des_groupes(groupes_complets)
     base = variables_des_groupes(groupes_base)
-    configs = {"complet": tout, "base seule": base}
-    for g in groupes_complets:
+    configs = {"complet": tout} if retraits is not None else {"complet": tout, "base seule": base}
+    for g in (groupes_complets if retraits is None else retraits):
         configs[f"retrait : {g}"] = [f for f in tout if f not in GROUPES[g]]
-    for g in groupes_complets:
+    for g in (groupes_complets if avec_ajouts else []):
         if g not in groupes_base:
             configs[f"ajout à la base : {g}"] = base + GROUPES[g]
     for nom, feats in configs.items():

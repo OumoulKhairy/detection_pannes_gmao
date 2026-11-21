@@ -28,6 +28,8 @@ from src.utils.tableaux import ecrire
 
 RACINE = Path(__file__).resolve().parents[1]
 SORTIE = RACINE / "reports" / "tables"
+NOUVEAUX = ["voisinage_plus", "activite"]
+IMPOSES = ["base_cout"]        # décision de l'encadrant : log_cout_365j est gardée même si redondante
 GROUPES_BASE = ["base_historique", "base_recence", "base_preventif", "base_cout", "base_contexte"]
 
 def lire_md(chemin):
@@ -44,23 +46,27 @@ def lire_md(chemin):
 
 
 if __name__ == "__main__":
-    detail = pd.read_parquet(SORTIE / "ablation_detail.parquet")
-    ref = detail[detail["configuration"] == "complet"].set_index("pli")["pr_auc"]
-    retires = []
-    lignes = []
-    for g in GROUPES:
-        d = detail[detail["configuration"] == f"retrait : {g}"].set_index("pli")["pr_auc"] - ref
-        retire = bool(d.mean() >= 0 and d.min() > -0.001)
-        lignes.append({"groupe": g, "ecart_moyen_si_retire": d.mean(), "pire_pli": d.min(), "décision": "RETIRER" if retire else "garder"})
-        if retire:
-            retires.append(g)
+    # itération 1 : 14 groupes, référence = « complet » à 50 variables ; itération 2 : groupes voisinage_plus et activité
+    # ajoutés, référence = « complet » à 67 variables (chaque écart est mesuré dans SON itération)
+    retires, lignes = [], []
+    for fichier, groupes in [("ablation_detail.parquet", [g for g in GROUPES if g not in NOUVEAUX]),
+                             ("ablation_detail_iteration2.parquet", NOUVEAUX)]:
+        detail = pd.read_parquet(SORTIE / fichier)
+        ref = detail[detail["configuration"] == "complet"].set_index("pli")["pr_auc"]
+        for g in groupes:
+            d = detail[detail["configuration"] == f"retrait : {g}"].set_index("pli")["pr_auc"] - ref
+            retire = bool(d.mean() >= 0 and d.min() > -0.001) and g not in IMPOSES
+            lignes.append({"groupe": g, "itération": 1 if g not in NOUVEAUX else 2, "ecart_moyen_si_retire": d.mean(),
+                           "pire_pli": d.min(), "décision": "RETIRER" if retire else "garder"})
+            if retire:
+                retires.append(g)
     ecrire(pd.DataFrame(lignes), SORTIE / "decision_groupes.md", "Décision par groupe (règle : retrait sans perte -> groupe retiré)")
     gardes = [g for g in GROUPES if g not in retires]
-    imp = pd.read_csv(SORTIE / "importance_permutation_variables.tsv", sep="\t") if (SORTIE / "importance_permutation_variables.tsv").exists() else None
+    imp = lire_md(SORTIE / "importance_permutation_variables.md")
     feats = S.variables_des_groupes(gardes)
     inutiles = []
     if imp is not None:
-        inutiles = [v for v in imp.loc[imp["baisse_pr_auc"] <= 0, "variable"] if v in feats]
+        inutiles = [v for v in imp.loc[imp["baisse_pr_auc"] <= 0.00005, "variable"] if v in feats and v != "log_cout_365j"]
         feats = [f for f in feats if f not in inutiles]
     logger.info(f"groupes retirés : {retires} | variables retirées (permutation <= 0) : {inutiles} | {len(feats)} variables")
 

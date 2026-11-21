@@ -1,0 +1,17 @@
+{
+ "params": {
+  "n_estimators": 312,
+  "learning_rate": 0.049022161215868866,
+  "num_leaves": 35,
+  "min_child_samples": 272,
+  "subsample": 0.7972777903120172,
+  "colsample_bytree": 0.6816459242443955,
+  "reg_lambda": 5.973182743777102,
+  "reg_alpha": 0.005286972030993518
+ },
+ "taux_neg": 0.25,
+ "pr_auc_moyenne_plis_optimise": 0.15522630026632298,
+ "pr_auc_moyenne_plis_defaut": 0.15490423666751132,
+ "n_essais": 20,
+ "temps_min": 26.564886192480724
+}

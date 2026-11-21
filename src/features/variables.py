@@ -35,6 +35,10 @@ GROUPES = {
     "categories": ["familleEquipement", "zone", "fonction"],
     "taux_categories": ["taux_famille_365", "taux_fonction_365", "taux_zone_365", "taux_famille_30j", "taux_zone_30j"],
     "voisinage": ["enfants_corr_90j", "freres_corr_90j", "poste_taux_90j", "poste_n_equip"],
+    # --- deuxième itération (après l'ablation : voisinage, catégories, activité récente sont les plus utiles)
+    "voisinage_plus": ["freres_corr_30j", "freres_corr_365j", "poste_taux_30j", "poste_taux_365j",
+                       "fonction_taux_30j", "fonction_taux_90j", "fonction_famille_taux_90j"],
+    "activite": ["n_ot_30j", "n_ot_90j", "n_ot_365j", "decay_prev_90", "decay_180"],
 }
 FEATURES_V2_NUM = [f for g, fs in GROUPES.items() for f in fs if g != "categories" and f != "classe_derniere_panne"]
 FEATURES_V2_CAT = ["familleEquipement", "zone", "fonction", "classe_derniere_panne"]
@@ -183,6 +187,14 @@ def variables_a_date(ot, d):
     res["taux_famille_30j"] = res.groupby("familleEquipement", dropna=False)["n_corr_30j"].transform("mean")
     res["taux_zone_30j"] = res.groupby("zone", dropna=False)["n_corr_30j"].transform("mean")
 
+    # --- activité : tous types d'OT confondus, et mémoire du préventif
+    for w in (30, 90, 365):
+        res[f"n_ot_{w}j"] = v[v[R] > d - j(w)].groupby(EQ).size()
+        res[f"n_ot_{w}j"] = res[f"n_ot_{w}j"].fillna(0).astype(int)
+    age_p = (d - prev[R]).dt.days.values
+    res["decay_prev_90"] = _somme_par_equipement(np.exp(-age_p / 90), prev[EQ].values).reindex(res.index).fillna(0.0)
+    res["decay_180"] = _somme_par_equipement(np.exp(-age / 180), corr[EQ].values).reindex(res.index).fillna(0.0)
+
     # --- voisinage réseau
     res["parent_corr_90j"] = res["Equipement_Parent"].map(res["n_corr_90j"]).fillna(0).astype(int)
     s_par = res.groupby("Equipement_Parent")["n_corr_90j"].sum()
@@ -197,9 +209,27 @@ def variables_a_date(ot, d):
     res["poste_taux_90j"] = ((res["poste"].map(gpo["sum"]) - res["n_corr_90j"]) / (n_p - 1).where(n_p > 1)).where(
         res["poste"].notna())
 
-    res = res.drop(columns=["Equipement_Parent", "poste", "_nm"]).reset_index()
+    # voisinage multi-horizons : somme chez les frères (même parent), moyenne chez les équipements du même poste /
+    # de la même fonction, soi-même exclu
+    for w in (30, 365):
+        sp = res["Equipement_Parent"].map(res.groupby("Equipement_Parent")[f"n_corr_{w}j"].sum())
+        res[f"freres_corr_{w}j"] = (sp - res[f"n_corr_{w}j"]).where(res["Equipement_Parent"].notna(), 0).fillna(0)
+        res[f"poste_taux_{w}j"] = _moyenne_voisins(res, "poste", f"n_corr_{w}j")
+    for w in (30, 90):
+        res[f"fonction_taux_{w}j"] = _moyenne_voisins(res, "fonction", f"n_corr_{w}j")
+    res["_ff"] = res["fonction"].astype(str) + "|" + res["familleEquipement"].astype(str)
+    res["fonction_famille_taux_90j"] = _moyenne_voisins(res, "_ff", "n_corr_90j")
+
+    res = res.drop(columns=["Equipement_Parent", "poste", "_nm", "_ff"]).reset_index()
     res.insert(1, "date_coupure", d)
     return res
+
+
+def _moyenne_voisins(res, cle, col):
+    """Moyenne de `col` chez les AUTRES équipements du même groupe `cle` (soi-même exclu ; NaN si seul)."""
+    g = res.groupby(cle)[col].agg(["sum", "count"])
+    n = res[cle].map(g["count"])
+    return ((res[cle].map(g["sum"]) - res[col]) / (n - 1).where(n > 1)).where(res[cle].notna())
 
 
 def dates_coupure(debut, fin):

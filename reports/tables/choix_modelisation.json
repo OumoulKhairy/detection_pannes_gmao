@@ -1,0 +1,5 @@
+{
+ "strategie": "25 % des négatifs, prior corrigé",
+ "meilleur_modele": "Stacking (forêt + LightGBM + XGBoost)",
+ "temps_min": 20.45558364788691
+}

@@ -84,10 +84,10 @@ if __name__ == "__main__":
     lignes = []
     for i, pli in enumerate(PLIS, start=1):
         tr_, va_ = decouper_pli(snap, pli)
-        (pf,), _ = entrainer_et_predire(nom, variables, params, taux_neg, tr_, [va_])
+        (pf,), _ = entrainer_et_predire("LightGBM", variables, params if cfg["optimise"] else {}, taux_neg, tr_, [va_])   # LightGBM sert de substitut du stacking (coût)
         base_vars = S.variables_des_groupes(["base_historique", "base_recence", "base_preventif", "base_cout", "base_contexte"])
         (pb,), _ = entrainer_et_predire("LightGBM", base_vars, {}, 0.25, tr_, [va_])
-        for etiquette, p in [("modèle final (variables retenues)", pf), ("LightGBM variables de base, réglages par défaut", pb),
+        for etiquette, p in [("LightGBM, variables retenues (substitut du modèle final)", pf), ("LightGBM variables de base, réglages par défaut", pb),
                              ("référence : taux moyen", np.full(len(va_), tr_["y"].mean()))]:
             s = seuil_f1(va_["y"].values, p) if not etiquette.startswith("réf") else 0.5
             m = metriques_scalaires(va_["y"].values, p, s)

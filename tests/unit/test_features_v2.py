@@ -146,7 +146,7 @@ def test_modalites_rares_regroupees_et_inconnues_en_autre():
     p = Pretraitement(["a"], ["c"], "gbm", rares_min=10).fit(train)
     assert p.modalites_["c"] == ["A", "B"]
     out = p.transform(pd.DataFrame({"c": ["rare", "jamais_vu", None, "A"], "a": 1.0}))
-    assert list(out["c"].astype(str)) == ["AUTRE", "AUTRE", "INCONNU", "A"]
+    assert list(out["c"].astype(str)) == ["_rare_", "_rare_", "_absent_", "A"]
 
 
 def test_sous_echantillonnage_et_correction_du_prior():

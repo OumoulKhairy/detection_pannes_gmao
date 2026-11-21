@@ -128,7 +128,7 @@ if __name__ == "__main__":
     for g, fs in GROUPES.items():
         for f in fs:
             s = tr[f]
-            if s.dtype == object or str(s.dtype) in ("category", "string"):
+            if not pd.api.types.is_numeric_dtype(s):
                 vc = s.value_counts(normalize=True)
                 lignes.append({"variable": f, "groupe": g, "type": "catégorie", "manquants_%": round(s.isna().mean() * 100, 1),
                                "modalités": s.nunique(), "modalités_rares_<300_lignes": int((s.value_counts() < 300).sum()),

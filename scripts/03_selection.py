@@ -25,6 +25,12 @@ GROUPES_BASE = ["base_historique", "base_recence", "base_preventif", "base_cout"
 PLIS_ABLATION = list(enumerate(PLIS))[2:]            # plis 3, 4, 5 (les plus récents)
 
 if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--iteration2", action="store_true",
+                    help="après l'ajout des groupes voisinage_plus et activité : ablation par retrait seulement, sans refaire les tests S7")
+    ap.add_argument("--retraits", default=None, help="groupes à retirer un par un (séparés par des virgules)")
+    args = ap.parse_args()
     t0 = time.time()
     snap = charger_snapshots()
 
@@ -37,15 +43,18 @@ if __name__ == "__main__":
     groupe_de = {f: g for g, fs in GROUPES.items() for f in fs}
     stab.insert(1, "groupe", stab["variable"].map(groupe_de))
     stab["instable"] = (~stab["signe_stable"]) | (stab["psi_premiere_derniere"] > 0.25)
-    ecrire(stab, SORTIE / "stabilite_variables.md",
+    ecrire(stab, SORTIE / ("stabilite_variables_iteration2.md" if args.iteration2 else "stabilite_variables.md"),
            "Stabilité des variables (AUC univarié par période, PSI 2021 -> validation)", 3)
     logger.info(f"stabilité : {int(stab['instable'].sum())} variables instables sur {len(stab)}")
 
     # --- S6 : ablation par groupes (plis 3 à 5)
-    detail = S.ablation_par_groupes(snap, PLIS_ABLATION, list(GROUPES), GROUPES_BASE, journal=logger.info)
+    detail = S.ablation_par_groupes(snap, PLIS_ABLATION, list(GROUPES), GROUPES_BASE, journal=logger.info,
+                                    avec_ajouts=not args.iteration2,
+                                    retraits=args.retraits.split(",") if args.retraits else None)
     resume = S.resume_ablation(detail)
-    ecrire(resume, SORTIE / "ablation_groupes.md", "Ablation par groupes de variables (validation, plis 3-5, LightGBM)")
-    detail.to_parquet(SORTIE / "ablation_detail.parquet")
+    suffixe = "_iteration2" if args.iteration2 else ""
+    ecrire(resume, SORTIE / f"ablation_groupes{suffixe}.md", "Ablation par groupes de variables (validation, plis 3-5, LightGBM)")
+    detail.to_parquet(SORTIE / f"ablation_detail{suffixe}.parquet")
 
     # --- importance par permutation sur le pli principal (variables et groupes)
     train, val = decouper_pli(snap, PLIS[-1])
@@ -56,6 +65,10 @@ if __name__ == "__main__":
     ecrire(imp, SORTIE / "importance_permutation_variables.md",
            f"Importance par permutation (baisse de PR-AUC ; PR-AUC de base {base:.4f})")
     ecrire(impg, SORTIE / "importance_permutation_groupes.md", "Importance par permutation, par groupe")
+
+    if args.iteration2:
+        logger.info(f"terminé en {(time.time() - t0) / 60:.1f} min")
+        sys.exit(0)
 
     # --- S7 : « jamais » = sentinelle 3000 contre manquant + indicateur (variables de base)
     base_feats = S.variables_des_groupes(GROUPES_BASE)

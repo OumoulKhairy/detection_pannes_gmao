@@ -54,7 +54,23 @@ Placer `FaitOT.xlsx` dans `data/raw/`, puis exécuter les notebooks dans l'ordre
 - Dates de coupure : dernier jour de chaque mois. Découpage temporel : entraînement (coupures de janvier 2019 à octobre 2024, observé jusqu'au 30/11/2024), validation (novembre 2024 à avril 2025, jusqu'au 31/05/2025), test (août à novembre 2025, jusqu'au 31/12/2025).
 - Suivi maximal : 365 jours ; aucun suivi pendant le trou d'extraction de juin-juillet 2025.
 
-## Modélisation
+## Pipeline v2 (agent « features »)
+
+Chaîne relançable de bout en bout, graine 42 (détails et preuves : `reports/rapport_agent.md`, `reports/audit_apres.md`) :
+
+```
+python scripts/01_donnees.py        # types, qualité, anomalies, univarié
+python scripts/02_features.py       # 62 variables v2 + cible 30 jours -> data/processed/snapshots_v2.parquet
+python scripts/03_selection.py      # stabilité, ablation par groupes, permutation, tests « jamais » et catégories
+python scripts/03_selection.py --iteration2 --retraits voisinage_plus,activite
+python scripts/03b_choix_variables.py
+python scripts/04_modeles.py        # déséquilibre, 8 modèles avec IC, calibration, familles
+python scripts/05_optuna.py         # optimisation LightGBM (MLflow)
+python scripts/06_final.py          # rétro-test glissant, test personnel, scores d'arbitrage
+python -m pytest tests -q
+```
+
+## Modélisation (pipeline historique)
 
 Question : **cet équipement aura-t-il une panne dans les N prochains jours ?** (N = `HORIZON_MODELE`, 30 par défaut.)
 

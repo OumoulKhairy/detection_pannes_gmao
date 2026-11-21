@@ -34,13 +34,13 @@ def logistique(features, C=0.3):
 
 
 def foret(features, **kw):
-    p = dict(n_estimators=250, min_samples_leaf=30, max_features=0.5)
+    p = dict(n_estimators=80, min_samples_leaf=40, max_features=0.3, max_depth=16)
     p.update(kw)
     return _pipe(features, "ordinal", RandomForestClassifier(n_jobs=N_JOBS, random_state=RANDOM_STATE, **p))
 
 
 def extra_trees(features):
-    return _pipe(features, "ordinal", ExtraTreesClassifier(n_estimators=250, min_samples_leaf=30, max_features=0.6,
+    return _pipe(features, "ordinal", ExtraTreesClassifier(n_estimators=80, min_samples_leaf=40, max_features=0.4, max_depth=16,
                                                            n_jobs=N_JOBS, random_state=RANDOM_STATE))
 
 
