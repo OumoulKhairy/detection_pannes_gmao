@@ -1,0 +1,82 @@
+# Pipeline reproductible (DVC) : `dvc repro` relance seulement les étapes dont les entrées ont changé.
+# Mise en route : `pip install dvc` puis `dvc init` (une fois). Les réglages sont dans settings/params.py.
+# Les tableaux de reports/tables/ restent versionnés par git (cache: false) ; les gros fichiers de data/ et models/ par DVC.
+stages:
+  donnees:
+    cmd: python scripts/01_donnees.py
+    deps:
+      - scripts/01_donnees.py
+      - data/raw/FaitOT.xlsx
+      - src/data
+      - settings/params.py
+    outs:
+      - reports/tables/s1_controles_schema.json:
+          cache: false
+
+  features:
+    cmd: python scripts/02_features.py
+    deps:
+      - scripts/02_features.py
+      - data/raw/FaitOT.xlsx
+      - src/data
+      - src/features
+      - settings/params.py
+    outs:
+      - data/processed/snapshots_v2.parquet
+
+  selection:
+    cmd: python scripts/03_selection.py && python scripts/03b_choix_variables.py
+    deps:
+      - scripts/03_selection.py
+      - scripts/03b_choix_variables.py
+      - data/processed/snapshots_v2.parquet
+      - src/models
+    outs:
+      - reports/tables/variables_retenues.json:
+          cache: false
+
+  modeles:
+    cmd: python scripts/04_modeles.py
+    deps:
+      - scripts/04_modeles.py
+      - data/processed/snapshots_v2.parquet
+      - reports/tables/variables_retenues.json
+      - src/models
+    outs:
+      - reports/tables/choix_modelisation.json:
+          cache: false
+
+  optuna:
+    cmd: python scripts/05_optuna.py
+    deps:
+      - scripts/05_optuna.py
+      - data/processed/snapshots_v2.parquet
+      - reports/tables/variables_retenues.json
+      - src/models
+    outs:
+      - reports/tables/meilleurs_hyperparametres.json:
+          cache: false
+
+  combinaison:
+    cmd: python scripts/07_combinaison.py
+    deps:
+      - scripts/07_combinaison.py
+      - data/processed/snapshots_v2.parquet
+      - reports/tables/variables_retenues.json
+      - src/models
+    outs:
+      - reports/tables/combinaison_choix.json:
+          cache: false
+
+  final:
+    cmd: python scripts/08_final_combine.py
+    deps:
+      - scripts/08_final_combine.py
+      - data/processed/snapshots_v2.parquet
+      - reports/tables/combinaison_choix.json
+      - src/models
+    outs:
+      - models/modele_final_combine.joblib
+    metrics:
+      - reports/livrable_final.json:
+          cache: false

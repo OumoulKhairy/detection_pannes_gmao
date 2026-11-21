@@ -1,0 +1,9 @@
+[run]
+source = src
+omit =
+    src/models/train.py
+    src/models/optimize.py
+    src/utils/plots.py
+
+[report]
+show_missing = true

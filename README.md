@@ -17,16 +17,21 @@ detection_pannes_gmao/
 │   ├── 01_01_exploration_donnees.ipynb  # exploration et feature engineering
 │   ├── 01_02_splitting.ipynb            # variables, cible, découpage temporel, répartition, sauvegarde
 │   ├── 02_modeling.ipynb                # comparaison de 12 modèles, Optuna, MLflow, champion
-│   └── 03_interpretability.ipynb        # (à venir)
+│   ├── 03_features_selection_v2.ipynb   # variables v2 et sélection
+│   └── 03_interpretability.ipynb        # SHAP, permutation, familles, alertes expliquées, stabilité
 ├── settings/params.py                   # tous les paramètres
 ├── src/
 │   ├── data/                            # chargement (make_dataset.py), nettoyage (preprocess.py)
 │   ├── features/build.py                # variables au jour, cible de survie, découpage, Kaplan-Meier
-│   ├── models/                          # data, pipelines (catalogue), evaluate, train (MLflow), optimize (Optuna)
+│   ├── models/                          # jeux, selection, final (ModeleFinal), interpret, incertitude ; v1 : pipelines, train, optimize
+│   ├── api/                             # API FastAPI : /predict, /top, /health, /model/info
 │   └── utils/                           # logger, graphiques
-├── scripts/train.py                     # pipeline d'entraînement complet en ligne de commande
+├── scripts/                             # 01 à 08 : pipeline v2 ; train.py : pipeline historique
+├── dvc.yaml                             # pipeline v2 en étapes DVC (dvc repro)
+├── Dockerfile, docker-compose.yml       # API conteneurisée (modèle et données montés en volumes)
+├── requirements-api.txt, .env.example   # dépendances et réglages de l'API
 ├── tests/unit/                          # tests pytest (CI : .github/workflows/ci.yml)
-├── Makefile                             # make test | train | mlflow-ui
+├── Makefile                             # make test | pipeline | api | docker | repro | mlflow-ui
 ├── models/                              # modèle champion (joblib), non versionné
 ├── mlflow.db, mlruns/                   # suivi des expériences MLflow (non versionnés)
 ├── reports/                             # rapports HTML des notebooks exécutés (non versionnés)
@@ -73,6 +78,21 @@ python -m pytest tests -q
 ```
 
 Synthèse de la comparaison des 4 agents et du modèle final : `reports/rapport_combinaison.md`.
+
+## API de prédiction
+
+Sert le modèle final (`models/modele_final_combine.joblib`) : risque de panne à 30 jours, alerte au seuil de décision et explication en phrases.
+Les variables des équipements sont lues dans `data/processed/snapshots_v2.parquet` (coupures depuis `SNAPSHOTS_DEPUIS`, voir `.env.example`).
+
+```
+make api                        # http://127.0.0.1:8000/docs
+curl "http://127.0.0.1:8000/top?n=10"
+curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json"      -d '{"equipements":[{"codeEquipement":"C4","date_coupure":"2025-11-30"}]}'
+make docker                     # même API dans Docker
+```
+
+Le modèle classe les équipements à une date de coupure existante ; il ne calcule pas les variables d'un équipement à partir d'OT bruts (voir `scripts/02_features.py`).
+Limites d'usage (familles faibles, scores légèrement sous-estimés) : `notebooks/03_interpretability.ipynb`, section 8.
 
 ## Modélisation (pipeline historique)
 

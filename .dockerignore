@@ -1,0 +1,16 @@
+.git
+.github
+.claude
+aoks_env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+data
+models
+mlruns
+mlflow.db
+notebooks
+reports
+docs
+tests
