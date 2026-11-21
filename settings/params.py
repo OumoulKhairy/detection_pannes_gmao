@@ -126,3 +126,21 @@ SEUIL_CORRELATION = 0.8          # deux variables plus corrélées que ça (Spea
 TAILLE_ECHANTILLON_GRAPHIQUES = 200_000   # lignes utilisées pour les calculs lourds de l'exploration
 TOP_FRAC = 0.10                  # part des équipements alertés
 RANDOM_STATE = 42                # graine : mêmes résultats à chaque exécution
+
+# ----------------------------------------------------------------------------
+# Modélisation (notebook 02_modeling et scripts/train.py)
+# ----------------------------------------------------------------------------
+# Question posée au modèle : "cet équipement aura-t-il une panne dans les HORIZON_MODELE prochains jours ?"
+# (classification binaire ; pour un autre horizon N, on change cette valeur et on relance)
+HORIZON_MODELE = 30
+EQUILIBRER_TRAIN = True          # entraînement 50/50 (toutes les pannes + autant de lignes sans panne)
+                                 # validation et test gardent leur vraie distribution
+CRITERE_SELECTION = "f1"         # métrique de validation qui décide du meilleur modèle
+N_ESSAIS_OPTUNA = 40             # essais de la recherche d'hyperparamètres
+
+# Suivi des expériences (MLflow, base SQLite locale : rien à installer, rien d'envoyé sur Internet)
+MLFLOW_URI = f"sqlite:///{(PROJECT_ROOT / 'mlflow.db').as_posix()}"
+MLFLOW_ARTIFACTS = PROJECT_ROOT / "mlruns"
+MLFLOW_EXPERIENCE = "gmao-panne-classification"
+MLFLOW_MODELE_FINAL = "gmao-panne-champion"   # nom dans le registre de modèles
+METRICS_JSON = PROJECT_ROOT / "reports" / "metrics.json"

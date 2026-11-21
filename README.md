@@ -16,15 +16,19 @@ detection_pannes_gmao/
 ├── notebooks/
 │   ├── 01_01_exploration_donnees.ipynb  # exploration et feature engineering
 │   ├── 01_02_splitting.ipynb            # variables, cible, découpage temporel, répartition, sauvegarde
-│   ├── 02_modeling.ipynb                # (à venir) modèles de survie
+│   ├── 02_modeling.ipynb                # comparaison de 12 modèles, Optuna, MLflow, champion
 │   └── 03_interpretability.ipynb        # (à venir)
 ├── settings/params.py                   # tous les paramètres
 ├── src/
 │   ├── data/                            # chargement (make_dataset.py), nettoyage (preprocess.py)
 │   ├── features/build.py                # variables au jour, cible de survie, découpage, Kaplan-Meier
-│   ├── models/                          # (à venir) entraînement, évaluation
+│   ├── models/                          # data, pipelines (catalogue), evaluate, train (MLflow), optimize (Optuna)
 │   └── utils/                           # logger, graphiques
-├── models/                              # modèles sauvegardés
+├── scripts/train.py                     # pipeline d'entraînement complet en ligne de commande
+├── tests/unit/                          # tests pytest (CI : .github/workflows/ci.yml)
+├── Makefile                             # make test | train | mlflow-ui
+├── models/                              # modèle champion (joblib), non versionné
+├── mlflow.db, mlruns/                   # suivi des expériences MLflow (non versionnés)
 ├── reports/                             # rapports HTML des notebooks exécutés (non versionnés)
 └── requirements.txt
 ```
@@ -49,3 +53,17 @@ Placer `FaitOT.xlsx` dans `data/raw/`, puis exécuter les notebooks dans l'ordre
 - Les codes qui ne sont pas des équipements du réseau (localités, unités, groupes d'équipements, véhicules) sont exclus de l'évaluation et de la liste de risque.
 - Dates de coupure : dernier jour de chaque mois. Découpage temporel : entraînement (coupures de janvier 2019 à octobre 2024, observé jusqu'au 30/11/2024), validation (novembre 2024 à avril 2025, jusqu'au 31/05/2025), test (août à novembre 2025, jusqu'au 31/12/2025).
 - Suivi maximal : 365 jours ; aucun suivi pendant le trou d'extraction de juin-juillet 2025.
+
+## Modélisation
+
+Question : **cet équipement aura-t-il une panne dans les N prochains jours ?** (N = `HORIZON_MODELE`, 30 par défaut.)
+
+- 12 modèles comparés (référence, régressions linéaire et logistique, arbre, forêt, Extra-Trees, boosting, réseau de neurones, **vote**, **stacking**) ; entraînement équilibré 50/50, validation et test à la vraie distribution ; seuil choisi sur la validation ; choix sur le F1 de validation, test utilisé pour confirmer.
+- Optimisation des hyperparamètres avec Optuna ; chaque essai est un run MLflow imbriqué.
+- Le champion est enregistré dans `models/modele_champion.joblib` (modèle + seuil + variables) et dans le registre MLflow (`gmao-panne-champion`, alias `champion`).
+
+```
+python scripts/train.py        # ou : make train
+make mlflow-ui                 # puis http://127.0.0.1:5000
+make test                      # tests unitaires
+```

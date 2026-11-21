@@ -21,3 +21,9 @@ lightgbm>=4.3
 # Notebooks
 ipykernel>=6.29
 nbformat>=5.9          # nécessaire à l'affichage Plotly dans les notebooks
+
+# Suivi des expériences et optimisation
+mlflow>=3.0
+optuna>=4.0
+xgboost>=2.0
+joblib>=1.4
