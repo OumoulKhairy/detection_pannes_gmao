@@ -21,3 +21,6 @@ __pycache__/
 mlflow.db
 mlruns/
 data/reference/
+
+# Travail temporaire de l'agent
+scratch/

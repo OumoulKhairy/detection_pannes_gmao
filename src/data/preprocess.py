@@ -14,19 +14,25 @@ from src.utils.logger import logger
 # Étapes de nettoyage
 # ----------------------------------------------------------------------------
 def nettoyer_texte(s):
-    """Retire les espaces en trop (y compris l'espace insécable) ; une chaîne vide devient manquante."""
-    propre = s.astype(str).str.replace("\xa0", " ").str.strip()
-    return propre.where(s.notna() & (propre != ""), np.nan)
+    """Retire les espaces en trop (y compris l'espace insécable) ; une chaîne vide devient manquante.
+    Fonctionne avec les types `object`, `string` et `category` (sans passer par astype(str) : un manquant
+    reste manquant et ne devient pas le texte "nan")."""
+    s = pd.Series(s).astype("object")
+    propre = s.where(s.isna(), s.astype(str).str.replace("\xa0", " ", regex=False).str.strip())
+    return propre.mask(propre == "", np.nan)
 
 
 def uniformiser(df):
-    """Précautions de format (sans effet sur l'export actuel, utiles si un export est moins propre) :
-    type d'intervention en majuscules, codes équipement en texte, textes sans espaces parasites."""
+    """Précautions de format : type d'intervention en majuscules, codes équipement en texte (un code manquant
+    reste manquant), textes sans espaces parasites ; tout passe en `object` pour les calculs par groupe."""
     df = df.copy()
-    df["typeIntervention"] = df["typeIntervention"].astype(str).str.strip().str.upper()
-    df["codeEquipement"] = df["codeEquipement"].astype(str).str.strip()
-    for c in ["zone", "fonction", "familleEquipement", "Equipement_Parent"]:
-        df[c] = nettoyer_texte(df[c])
+    df["typeIntervention"] = nettoyer_texte(df["typeIntervention"]).str.upper()
+    df["codeEquipement"] = nettoyer_texte(df["codeEquipement"])
+    for c in ["zone", "fonction", "familleEquipement", "Equipement_Parent", "entiteIntervention",
+              "classeIntervention"]:
+        if c in df.columns:
+            df[c] = nettoyer_texte(df[c])
+    df = df.dropna(subset=["codeEquipement"])            # un OT sans équipement ne peut alimenter aucune variable
     return df
 
 
@@ -34,7 +40,7 @@ def supprimer_doublons(df):
     """Un même OT peut apparaître deux fois (une ligne avec l'unité, une avec 'DD') :
     on garde la ligne avec l'unité."""
     n0 = len(df)
-    df = df.assign(_dd=df["entiteIntervention"].eq("DD"))
+    df = df.assign(_dd=df["entiteIntervention"].eq("DD").astype(int))
     df = df.sort_values(["codeOT", "_dd"]).drop_duplicates("codeOT").drop(columns="_dd")
     logger.info(f"Doublons de codeOT : {n0 - len(df)} lignes supprimées")
     return df
