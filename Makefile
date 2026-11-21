@@ -1,5 +1,5 @@
 # Commandes du projet : `make <cible>` (sous Windows : Git Bash ou `python -m ...` équivalent)
-.PHONY: install test test-cov train pipeline api docker repro mlflow-ui clean
+.PHONY: install test test-cov train pipeline predire api docker repro mlflow-ui clean
 
 install:            ## installe les dépendances
 	pip install -r requirements.txt -r requirements-api.txt -r requirements-dev.txt
@@ -18,6 +18,9 @@ pipeline:           ## pipeline v2 complet (scripts 01 a 08)
 
 repro:              ## idem avec DVC (relance seulement ce qui a change) ; necessite : pip install dvc && dvc init
 	dvc repro
+
+predire:            ## classer un nouvel export : make predire EXPORT=export.parquet DATE=2026-01-31
+	python scripts/09_predire.py --export $(EXPORT) --date $(DATE) --sortie reports/alertes.csv
 
 api:                ## API de prediction : http://127.0.0.1:8000/docs
 	uvicorn src.api.main:app --reload --port 8000

@@ -24,7 +24,8 @@ detection_pannes_gmao/
 │   ├── data/                            # chargement (make_dataset.py), nettoyage (preprocess.py)
 │   ├── features/build.py                # variables au jour, cible de survie, découpage, Kaplan-Meier
 │   ├── models/                          # jeux, selection, final (ModeleFinal), interpret, incertitude ; v1 : pipelines, train, optimize
-│   ├── api/                             # API FastAPI : /predict, /top, /health, /model/info
+│   ├── api/                             # API FastAPI : /predict/export, /predict, /top, /health, /model/info
+│   ├── features/en_ligne.py             # export brut -> variables à une date (API et scripts/09_predire.py)
 │   └── utils/                           # logger, graphiques
 ├── scripts/                             # 01 à 08 : pipeline v2 ; train.py : pipeline historique
 ├── dvc.yaml                             # pipeline v2 en étapes DVC (dvc repro)
@@ -74,6 +75,7 @@ python scripts/05_optuna.py         # optimisation LightGBM (MLflow)
 python scripts/06_final.py          # rétro-test glissant, test personnel, scores d'arbitrage
 python scripts/07_combinaison.py   # A/B des apports des autres agents, sur 5 plis
 python scripts/08_final_combine.py # modèle final combiné (LightGBM 3 graines) -> models/, reports/
+python scripts/09_predire.py --export <export complet> --date AAAA-MM-JJ   # classer les équipements d'un nouvel export
 python -m pytest tests -q
 ```
 
@@ -82,17 +84,28 @@ Synthèse de la comparaison des 4 agents et du modèle final : `reports/rapport_
 ## API de prédiction
 
 Sert le modèle final (`models/modele_final_combine.joblib`) : risque de panne à 30 jours, alerte au seuil de décision et explication en phrases.
-Les variables des équipements sont lues dans `data/processed/snapshots_v2.parquet` (coupures depuis `SNAPSHOTS_DEPUIS`, voir `.env.example`).
+
+| Route | Usage |
+|---|---|
+| `POST /predict/export` | **Nouvel export GMAO complet** (parquet, csv ou xlsx) : l'API type et contrôle le fichier, calcule les 62 variables à la date de coupure, classe tous les équipements du réseau. Cas d'usage principal. |
+| `GET /top`, `POST /predict` | Variables déjà calculées (`data/processed/snapshots_v2.parquet`, coupures depuis `SNAPSHOTS_DEPUIS`) : plus rapide, mais limité aux dates de l'entraînement et du test. |
+| `GET /health`, `GET /model/info` | État du service, seuil, dates disponibles. |
 
 ```
 make api                        # http://127.0.0.1:8000/docs
-curl "http://127.0.0.1:8000/top?n=10"
-curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json"      -d '{"equipements":[{"codeEquipement":"C4","date_coupure":"2025-11-30"}]}'
-make docker                     # même API dans Docker
+curl -F "fichier=@export.parquet" -F "date_coupure=2026-01-31" -F "n=20" http://127.0.0.1:8000/predict/export
+python scripts/09_predire.py --export export.parquet --date 2026-01-31 --top 50 --sortie reports/alertes.csv   # sans l'API
+make docker                     # même API dans Docker (seul le dossier models/ est monté ; les données ne sont pas nécessaires)
 ```
 
-Le modèle classe les équipements à une date de coupure existante ; il ne calcule pas les variables d'un équipement à partir d'OT bruts (voir `scripts/02_features.py`).
-Limites d'usage (familles faibles, scores légèrement sous-estimés) : `notebooks/03_interpretability.ipynb`, section 8.
+Le calcul des variables à partir d'un export brut est vérifié par un test : à la date du 31/10/2025, il redonne **exactement** les variables du fichier d'entraînement, colonne par colonne (`tests/unit/test_en_ligne.py`), et l'API donne les mêmes scores par les deux chemins.
+
+À savoir :
+- **Export complet** : les variables de voisinage (même poste, même fonction, même famille) utilisent tous les équipements ; il faut tout l'historique, pas les OT d'un seul équipement.
+- **Date de coupure** : fin de mois (comme à l'entraînement). L'API avertit si la date est ailleurs, ou si la dernière saisie de l'export est antérieure de plus de 31 jours.
+- **Durée** : environ 12 s pour 176 000 OT ; la lecture d'un xlsx prend à elle seule près d'une minute, le parquet et le csv sont instantanés.
+- **Colonnes** : les 25 colonnes de l'export GMAO (`src/data/make_dataset.py::SCHEMA`) ; sinon réponse 422 qui nomme la colonne absente.
+- Limites d'usage du modèle (familles faibles, scores légèrement sous-estimés) : `notebooks/03_interpretability.ipynb`, section 8.
 
 ## Modélisation (pipeline historique)
 

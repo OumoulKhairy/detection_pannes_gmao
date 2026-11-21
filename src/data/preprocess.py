@@ -54,23 +54,24 @@ def convertir_dates(df):
     return df
 
 
-def prepare(df):
+def prepare(df, fin=None):
     """Fichier brut -> OT prêts pour le feature engineering.
     Ajoute :
       - date_realisation : jour de l'intervention (date de la panne) ;
       - date_connue : jour où l'OT devient visible dans la GMAO = le plus tardif entre la réalisation
         et la saisie (avec FILTRE_SAISIE = False : date_connue = date_realisation).
-    Garde les OT réalisés entre DEBUT et FIN."""
+    Garde les OT réalisés entre DEBUT et `fin` (FIN des paramètres par défaut ; à repousser pour un export plus récent)."""
+    fin = pd.Timestamp(fin) if fin is not None else FIN
     df = convertir_dates(supprimer_doublons(uniformiser(df)))
     df["date_realisation"] = df[DATE_COL].dt.normalize()
-    df = df[(df["date_realisation"] >= DEBUT) & (df["date_realisation"] <= FIN)].copy()
+    df = df[(df["date_realisation"] >= DEBUT) & (df["date_realisation"] <= fin)].copy()
     if FILTRE_SAISIE:
         saisie = df[SAISIE_COL].dt.normalize().fillna(df["date_realisation"])
         df["date_connue"] = np.maximum(df["date_realisation"], saisie)
     else:
         df["date_connue"] = df["date_realisation"]
     df = df.sort_values(["codeEquipement", "date_realisation"]).reset_index(drop=True)
-    logger.info(f"OT préparés : {len(df):,} OT réalisés du {DEBUT:%d/%m/%Y} au {FIN:%d/%m/%Y}, "
+    logger.info(f"OT préparés : {len(df):,} OT réalisés du {DEBUT:%d/%m/%Y} au {fin:%d/%m/%Y}, "
                 f"{df['codeEquipement'].nunique():,} équipements")
     return df
 

@@ -32,3 +32,16 @@ class InfoModele(BaseModel):
     seuil: float
     nb_variables: int
     dates_disponibles: list[date]
+
+
+class ExportResponse(BaseModel):
+    """Résultat du scoring d'un export GMAO complet envoyé à l'API."""
+    horizon_jours: int
+    seuil: float
+    date_coupure: date
+    n_ot: int
+    n_equipements: int
+    n_alertes: int              # équipements dont la probabilité dépasse le seuil
+    derniere_saisie: date
+    avertissements: list[str] = []
+    resultats: list[Alerte]     # les n plus à risque

@@ -7,7 +7,8 @@ services:
       - "8000:8000"
     volumes:
       - ./models:/app/models:ro
-      - ./data/processed:/app/data/processed:ro
+      # facultatif : variables précalculées pour /top et /predict (sans ce volume, seul /predict/export est actif)
+      # - ./data/processed:/app/data/processed:ro
     environment:
       - SNAPSHOTS_DEPUIS=2025-08-31
       - LOG_LEVEL=INFO

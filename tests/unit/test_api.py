@@ -78,3 +78,34 @@ def test_integration_vrai_modele():
     probas = np.array([x["probabilite"] for x in r["resultats"]])
     assert len(probas) == 3 and ((probas > 0) & (probas < 1)).all()
     assert all(x["explication"].startswith("Risque augmenté par") for x in r["resultats"])
+
+
+def test_export_format_inconnu_renvoie_422(client):
+    r = client.post("/predict/export", files={"fichier": ("export.txt", b"abc")})
+    assert r.status_code == 422 and "non pris en charge" in r.json()["detail"]
+
+
+def test_routes_a_variables_precalculees_renvoient_503_sans_snapshots():
+    app.state.service = Service({"modele": ModeleFactice(), "seuil": 0.12, "variables": ["x"], "horizon_jours": 30}, None)
+    try:
+        with TestClient(app) as c:
+            assert c.get("/top").status_code == 503
+            assert c.post("/predict", json={"equipements": [{"codeEquipement": "A", "date_coupure": "2025-11-30"}]}).status_code == 503
+            assert c.get("/health").status_code == 200
+    finally:
+        del app.state.service
+
+
+@pytest.mark.skipif(not (config.MODEL_PATH.exists() and config.SNAPSHOTS_PATH.exists() and (config.SNAPSHOTS_PATH.parent / "ot_type.parquet").exists()),
+                    reason="modèle ou données absents")
+def test_integration_export_brut_donne_les_memes_scores_que_les_variables_stockees():
+    import io
+    tampon = io.BytesIO()
+    pd.read_parquet(config.SNAPSHOTS_PATH.parent / "ot_type.parquet").to_parquet(tampon)
+    with TestClient(app) as c:
+        via_export = c.post("/predict/export", files={"fichier": ("e.parquet", tampon.getvalue())},
+                            data={"date_coupure": "2025-11-30", "n": 5, "expliquer": "false"}).json()
+        via_stock = c.get("/top", params={"n": 5, "expliquer": False}).json()
+    assert [(x["codeEquipement"], x["probabilite"]) for x in via_export["resultats"]] == \
+           [(x["codeEquipement"], x["probabilite"]) for x in via_stock["resultats"]]
+    assert via_export["n_alertes"] > 0 and via_export["n_equipements"] > 1000
