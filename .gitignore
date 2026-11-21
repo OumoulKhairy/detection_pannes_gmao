@@ -20,3 +20,4 @@ __pycache__/
 # MLflow (suivi des expériences) : base locale et artefacts
 mlflow.db
 mlruns/
+data/reference/
