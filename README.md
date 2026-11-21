@@ -15,7 +15,7 @@ detection_pannes_gmao/
 │   └── processed/                       # train / val / test en Parquet (non versionnés)
 ├── notebooks/
 │   ├── 01_01_exploration_donnees.ipynb  # exploration et feature engineering
-│   ├── 01_02_splitting.ipynb            # variables, cible, découpage temporel, sauvegarde
+│   ├── 01_02_splitting.ipynb            # variables, cible, découpage temporel, répartition, sauvegarde
 │   ├── 02_modeling.ipynb                # (à venir) modèles de survie
 │   └── 03_interpretability.ipynb        # (à venir)
 ├── settings/params.py                   # tous les paramètres

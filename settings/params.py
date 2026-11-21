@@ -105,6 +105,9 @@ JOURS_JAMAIS = 3000              # "jours depuis" quand l'équipement n'a jamais
 FEATURES_NUM = ["n_corr_7j", "n_corr_30j", "n_corr_90j", "n_corr_365j", "n_corr_total",
                 "n_prev_365j", "n_prev_total", "jours_depuis_corr", "jours_depuis_prev",
                 "ecart_moyen_corr", "log_cout_365j", "parent_corr_90j", "anciennete_jours", "mois"]
+# Variables candidates ajoutées après la revue de 01_02_splitting (contexte réseau, saisonnalité)
+FEATURES_NOUVELLES = ["taux_corr_famille_90j", "taux_corr_zone_30j", "enfants_corr_90j",
+                      "n_corr_meme_periode_an_passe"]
 FEATURES_CAT = ["familleEquipement", "zone", "fonction"]
 DUREE, EVENEMENT = "duree", "evenement"   # cible de survie : délai (jours) et panne observée (1) ou non (0)
 

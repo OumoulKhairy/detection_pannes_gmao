@@ -81,6 +81,16 @@ def variables_a_date(ot, d):
     res["log_cout_365j"] = res["log_cout_365j"].fillna(0)
     res["mois"] = d.month
 
+    # Variables candidates (contexte réseau et saisonnalité), évaluées dans 01_02_splitting :
+    # pannes des équipements de même famille / même zone (moyenne par équipement), pannes des équipements
+    # enfants, et pannes survenues à la même période de l'année précédente (prochains 30 jours un an plus tôt)
+    res["taux_corr_famille_90j"] = res.groupby("familleEquipement", dropna=False)["n_corr_90j"].transform("mean")
+    res["taux_corr_zone_30j"] = res.groupby("zone", dropna=False)["n_corr_30j"].transform("mean")
+    res["enfants_corr_90j"] = res.index.to_series().map(
+        res.groupby("Equipement_Parent")["n_corr_90j"].sum()).fillna(0).astype(int)
+    an_passe = corr[(corr[R] > d - jours(365)) & (corr[R] <= d - jours(335))].groupby(EQ).size()
+    res["n_corr_meme_periode_an_passe"] = an_passe.reindex(res.index).fillna(0).astype(int)
+
     res = res.drop(columns="Equipement_Parent").reset_index()
     res.insert(1, "date_coupure", d)
     return res
