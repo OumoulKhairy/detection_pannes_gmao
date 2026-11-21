@@ -10,6 +10,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 
 from settings.params import DATA_PROCESSED, RANDOM_STATE
 
+RARE, ABSENT = "_rare_", "_absent_"      # modalité rare ou inconnue / valeur manquante
 FIN_OBS_MAX_TRAIN_VAL = pd.Timestamp("2025-05-31")
 
 # découpage principal
@@ -81,7 +82,7 @@ class Pretraitement(BaseEstimator, TransformerMixin):
 
     def _cat(self, X, c):
         v = X[c].astype("object")
-        v = v.where(v.isna() | v.isin(self.modalites_[c]), "AUTRE").fillna("INCONNU")
+        v = v.where(v.isna() | v.isin(self.modalites_[c]), RARE).fillna(ABSENT)
         return v
 
     def _numeriques(self, X):
@@ -99,14 +100,14 @@ class Pretraitement(BaseEstimator, TransformerMixin):
             blocs = [t]
             for c in self.cat:
                 v = self._cat(X, c)
-                for m in self.modalites_[c] + ["AUTRE", "INCONNU"]:
+                for m in self.modalites_[c] + [RARE, ABSENT]:
                     blocs.append(pd.DataFrame({f"{c}={m}": (v == m).astype(float)}, index=X.index))
             return pd.concat(blocs, axis=1).astype("float32")
         out = X[self.num].astype(float).copy()
         if self.mode == "ordinal":
             out = out.fillna(-1)
         for c in self.cat:
-            cats = self.modalites_[c] + ["AUTRE", "INCONNU"]
+            cats = self.modalites_[c] + [RARE, ABSENT]
             v = pd.Categorical(self._cat(X, c), categories=cats)
             out[c] = v.codes if self.mode == "ordinal" else v
         return out
