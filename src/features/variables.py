@@ -39,7 +39,11 @@ GROUPES = {
     "voisinage_plus": ["freres_corr_30j", "freres_corr_365j", "poste_taux_30j", "poste_taux_365j",
                        "fonction_taux_30j", "fonction_taux_90j", "fonction_famille_taux_90j"],
     "activite": ["n_ot_30j", "n_ot_90j", "n_ot_365j", "decay_prev_90", "decay_180"],
+    # --- combinaison des agents : apports de l'agent « données » (classe d'intervention, régime de saisie)
+    "depannage": ["n_depan_90j", "n_depan_365j", "jours_depuis_depan", "part_depan_365j"],
+    "regime": ["avant_rattrapage"],
 }
+REGIME = pd.Timestamp("2024-10-01")   # après le rattrapage de saisie de juillet-septembre 2024 (étude des données)
 FEATURES_V2_NUM = [f for g, fs in GROUPES.items() for f in fs if g != "categories" and f != "classe_derniere_panne"]
 FEATURES_V2_CAT = ["familleEquipement", "zone", "fonction", "classe_derniere_panne"]
 
@@ -157,6 +161,18 @@ def variables_a_date(ot, d):
     res["n_autres_365j"] = res["n_autres_365j"].fillna(0).astype(int)
     res["jours_depuis_autre"] = (d - autre.groupby(EQ)[R].max()).dt.days
     res["jours_depuis_dernier_ot"] = (d - v.groupby(EQ)[R].max()).dt.days
+
+    # --- dépannages : pannes de classe « DEPAN » (intervention d'urgence). La classe d'intervention est informative
+    #     (V de Cramér 0,44 avec la récidive à 30 jours, étude des données de l'agent « données »)
+    dep = corr[corr["classeIntervention"].astype("string") == "DEPAN"]
+    age_d = (d - dep[R]).dt.days
+    res["n_depan_90j"] = dep[age_d < 90].groupby(EQ).size().reindex(res.index).fillna(0).astype(int)
+    res["n_depan_365j"] = dep[age_d < 365].groupby(EQ).size().reindex(res.index).fillna(0).astype(int)
+    res["jours_depuis_depan"] = (d - dep.groupby(EQ)[R].max()).dt.days          # NaN si jamais
+    res["part_depan_365j"] = (res["n_depan_365j"] / res["n_corr_365j"]).where(res["n_corr_365j"] > 0)
+
+    # --- régime de visibilité : avant le rattrapage de saisie de 2024, l'historique visible des régions est incomplet
+    res["avant_rattrapage"] = int(d < REGIME)
 
     # --- saisonnalité propre à l'équipement : mêmes 30 jours (d, d+30] aux années précédentes
     saison = np.zeros(len(corr), dtype=int)

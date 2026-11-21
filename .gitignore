@@ -24,3 +24,4 @@ data/reference/
 
 # Travail temporaire de l'agent
 scratch/
+reports/scores_arbitre.parquet

@@ -67,8 +67,12 @@ python scripts/03b_choix_variables.py
 python scripts/04_modeles.py        # déséquilibre, 8 modèles avec IC, calibration, familles
 python scripts/05_optuna.py         # optimisation LightGBM (MLflow)
 python scripts/06_final.py          # rétro-test glissant, test personnel, scores d'arbitrage
+python scripts/07_combinaison.py   # A/B des apports des autres agents, sur 5 plis
+python scripts/08_final_combine.py # modèle final combiné (LightGBM 3 graines) -> models/, reports/
 python -m pytest tests -q
 ```
+
+Synthèse de la comparaison des 4 agents et du modèle final : `reports/rapport_combinaison.md`.
 
 ## Modélisation (pipeline historique)
 
