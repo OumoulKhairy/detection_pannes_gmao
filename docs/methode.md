@@ -114,4 +114,3 @@ Sur la période de test, la prévision A s'écarte de **−5,6 %** du nombre ré
 ## 9. Mise en service
 
 - **API FastAPI** : charge le prédicteur et les OT, calcule les courbes de survie de tout le parc à la date de référence, puis répond aux requêtes (voir [api/README.md](../api/README.md)).
-- **Front React** : classement par période, calendrier des pannes, fiche équipement, prévision par zone et par mois (voir [front/README.md](../front/README.md)).

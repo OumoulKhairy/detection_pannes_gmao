@@ -14,7 +14,7 @@ Documentation interactive (tester chaque route) : **http://localhost:8000/docs**
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/health` | État de l'API : modèle, date de référence, nombre d'équipements, fin de la prévision |
-| GET | `/filtres` | Familles et zones connues (listes déroulantes du front) |
+| GET | `/filtres` | Familles et zones connues |
 | GET | `/predict/{code}?horizon=30` | Risque d'un équipement, délai médian, date de panne attendue, explication, courbe de risque sur 365 jours, historique |
 | POST | `/predict/batch` | Risque de plusieurs équipements (jusqu'à 500) |
 | GET | `/classement` | Équipements les plus susceptibles de tomber en panne sur une période (`horizon`, ou `debut` / `fin`), filtres `famille`, `zone`, `par_famille`, `seulement_a_risque` |
@@ -32,7 +32,7 @@ curl "http://localhost:8000/classement?debut=2026-04-01&fin=2026-04-30&n=20"
 ## Fichiers
 | Fichier | Rôle |
 |---|---|
-| `main.py` | Application FastAPI : routes, validation des paramètres, CORS pour le front |
+| `main.py` | Application FastAPI : routes, validation des paramètres, CORS |
 | `service.py` | Calculs : chargement, courbes de survie, classement, calendrier, prévisions |
 | `schemas.py` | Formats des réponses (Pydantic) |
 | `tests/test_api.py` | 19 tests (`pytest api/tests -q`) |

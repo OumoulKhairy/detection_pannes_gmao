@@ -6,7 +6,6 @@
 ![scikit-survival](https://img.shields.io/badge/scikit--survival-Random%20Survival%20Forest-F7931E)
 ![MLflow](https://img.shields.io/badge/MLflow-suivi%20des%20expériences-0194E2?logo=mlflow&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
-![React](https://img.shields.io/badge/React-front-61DAFB?logo=react&logoColor=black)
 
 Projet de stage (Senelec) — Master 2 Génie Logiciel et Systèmes d'Information, ESP / UCAD.
 
@@ -21,7 +20,7 @@ Projet de stage (Senelec) — Master 2 Génie Logiciel et Systèmes d'Informatio
 6. [Organisation du dépôt](#6-organisation-du-dépôt)
 7. [Installation](#7-installation)
 8. [Utilisation](#8-utilisation)
-9. [La plateforme](#9-la-plateforme)
+9. [Ce que fournit l'API](#9-ce-que-fournit-lapi)
 10. [Données et confidentialité](#10-données-et-confidentialité)
 11. [Limites et suite](#11-limites-et-suite)
 
@@ -38,7 +37,7 @@ Les équipes de maintenance interviennent surtout **après** les pannes (OT corr
 
 ## 2. La réponse en une phrase
 
-Un **modèle de survie** (Random Survival Forest) apprend, à partir du passé de chaque équipement, la courbe de probabilité de sa prochaine panne jour par jour ; une **API FastAPI** sert ces prévisions et une **interface React** les affiche sous forme de classement, de calendrier et de prévisions par zone.
+Un **modèle de survie** (Random Survival Forest) apprend, à partir du passé de chaque équipement, la courbe de probabilité de sa prochaine panne jour par jour ; une **API FastAPI** sert ces prévisions : classement des équipements à risque sur une période, calendrier des pannes attendues et prévisions par zone.
 
 ## 3. Résultats
 
@@ -67,7 +66,6 @@ flowchart LR
     F --> H[04<br/>Forecasting]
     F --> I[(predicteur_pannes.pkl)]
     I --> J[API FastAPI]
-    J --> K[Front React]
 ```
 
 | Étape | Ce qu'on fait | Point clé |
@@ -95,13 +93,11 @@ flowchart LR
     subgraph Service [Service]
         P --> API[API FastAPI<br/>localhost:8000]
         O[(FaitOT.xlsx)] --> API
-        API --> FR[Front React<br/>localhost:5173]
     end
 ```
 
 - **Les notebooks** produisent un seul objet : le prédicteur (`predicteur_pannes.pkl`), qui contient le modèle, la préparation des variables, les seuils d'alerte et les explications.
 - **L'API** charge ce prédicteur et les OT au démarrage, calcule les variables de tous les équipements à la date de référence (31/01/2026), puis leurs courbes de survie sur 365 jours.
-- **Le front** ne fait aucun calcul : il interroge l'API.
 
 ## 6. Organisation du dépôt
 
@@ -118,7 +114,6 @@ detection-pannes-gmao/
 │   └── utils/                ←   logger, graphiques, statistiques
 ├── notebooks/                ← les étapes du projet, à exécuter dans l'ordre (01_01 → 04)
 ├── api/                      ← API FastAPI + tests
-├── front/                    ← interface React (Vite, Recharts)
 ├── docs/                     ← méthode détaillée, fiche des décisions
 ├── scripts/                  ← vérification avant chaque push
 ├── data/                     ← (vide sur GitHub) emplacement de FaitOT.xlsx
@@ -130,7 +125,7 @@ Chaque dossier a son propre `README.md`. Règle du projet : **aucune fonction n'
 
 ## 7. Installation
 
-Prérequis : **Python 3.13**, **Node.js 20+** (pour le front), et le fichier `FaitOT.xlsx` (fourni par la Senelec, non versionné).
+Prérequis : **Python 3.13** et le fichier `FaitOT.xlsx` (fourni par la Senelec, non versionné).
 
 ```bash
 git clone https://github.com/<pseudo>/detection-pannes-gmao.git
@@ -166,31 +161,25 @@ uvicorn api.main:app --reload
 ```
 Documentation interactive : **http://localhost:8000/docs** — détail des routes dans [api/README.md](api/README.md).
 
-### 8.4 Front
-Dans un deuxième terminal (l'API doit tourner) :
-```bash
-cd front
-npm install
-npm run dev
-```
-puis ouvrir **http://localhost:5173**.
-
-### 8.5 Tests
+### 8.4 Tests
 ```bash
 pytest api/tests -q
 ```
 
-## 9. La plateforme
+## 9. Ce que fournit l'API
 
-La plateforme est une **prévision dans le temps** : les données s'arrêtent au 31/01/2026, et elle prévoit les pannes des 12 mois suivants (01/02/2026 → 31/01/2027).
+L'API fait une **prévision dans le temps** : les données s'arrêtent au 31/01/2026, et elle prévoit les pannes des 12 mois suivants (01/02/2026 → 31/01/2027).
 
-| Page | À quoi elle sert |
+| Besoin | Route |
 |---|---|
-| **Tableau de bord** | Vue d'ensemble : équipements suivis, pannes attendues à 30 jours et à 1 an, courbe mois par mois |
-| **Équipements à risque** | Pour une période choisie (ex. avril 2026), les équipements les plus susceptibles de tomber en panne, avec leur probabilité et leur date de panne attendue ; filtres famille / zone ; export Excel |
-| **Calendrier des pannes** | Mois par mois, jour par jour : quels équipements sont attendus en panne ce jour-là |
-| **Fiche équipement** | Risque, date de panne attendue, raisons du risque, courbe de risque sur l'année, historique des pannes et préventifs |
-| **Prévision** | Pannes attendues par zone et par mois (carte de chaleur), totaux par zone / famille / fonction, et comparaison prévu / réel sur la période de test |
+| Risque d'un équipement, date de panne attendue, raisons du risque, courbe de risque sur l'année, historique | `GET /predict/{code}` |
+| Équipements les plus susceptibles de tomber en panne sur une période (ex. avril 2026), filtres famille / zone | `GET /classement` |
+| Équipements attendus en panne jour par jour dans un mois | `GET /calendrier` |
+| Pannes attendues par zone et par mois | `GET /forecast/zones-mois` |
+| Totaux attendus par zone, famille ou fonction ; courbe mois par mois | `GET /forecast`, `GET /forecast/courbe` |
+| Prévu contre réel sur la période de test | `GET /forecast/validation` |
+
+Liste complète et exemples : [api/README.md](api/README.md).
 
 > La **date de panne attendue** est le jour où la probabilité de panne de l'équipement atteint 50 % : c'est une estimation, pas une certitude.
 
@@ -200,7 +189,6 @@ Les données appartiennent à la **Senelec** et **ne sont jamais versionnées** 
 - `data/`, `models/`, `reports/`, `mlruns/`, `mlflow.db` sont exclus par le `.gitignore` ;
 - les notebooks sont poussés **sans leurs sorties** (filtre `nbstripout`) ;
 - le script `scripts/verifier_avant_push.py` bloque tout fichier de données avant un push ;
-- aucune capture d'écran de la plateforme n'est publiée (elles montrent des codes d'équipements réels).
 
 Sans `FaitOT.xlsx`, le code peut être lu mais pas exécuté.
 
@@ -213,7 +201,7 @@ Sans `FaitOT.xlsx`, le code peut être lu mais pas exécuté.
 
 **Suite possible**
 - Ajouter le référentiel équipements et les feeders si l'encadrant les fournit.
-- Conteneuriser l'API et le front (Docker).
+- Conteneuriser l'API (Docker).
 - Réentraînement mensuel automatique, suivi dans MLflow (MLOps).
 
 ---
