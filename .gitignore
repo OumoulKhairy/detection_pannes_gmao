@@ -1,18 +1,51 @@
-# Données Senelec : ne jamais versionner
-data/raw/*
-data/processed/*
-!data/raw/.gitkeep
-!data/processed/.gitkeep
-
-# Modèles et sorties générées
+# ============================================================
+# Données Senelec : JAMAIS sur GitHub
+# ============================================================
+data/*
+!data/README.md
 models/*
-!models/.gitkeep
-reports/figures/*
-!reports/figures/.gitkeep
-*.csv
+!models/README.md
+reports/*
+!reports/README.md
+mlruns/
+mlflow.db
+mlartifacts/
 
-# Python / environnement
+# Fichiers de données, où qu'ils soient
+*.xlsx
+*.xls
+*.csv
+*.parquet
+*.pkl
+*.joblib
+*.db
+*.pdf
+
+# ============================================================
+# Python
+# ============================================================
 .venv/
+.venv-*/
+venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 .ipynb_checkpoints/
+
+# ============================================================
+# Front (Node)
+# ============================================================
+front/node_modules/
+front/dist/
+front/.env
+
+# ============================================================
+# Éditeurs et système
+# ============================================================
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+front/

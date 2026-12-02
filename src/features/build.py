@@ -1,5 +1,5 @@
-"""Feature engineering au jour près, cible de survie, découpage temporel,
-puis mesures de lien entre variables et règle de redondance.
+"""Feature engineering au jour près, cible de survie, découpage temporel, mesures de lien entre variables,
+règle de redondance (0,85), contrôles anti-fuite et fenêtres glissantes.
 
 Principe
   - On se place à une "date de coupure" d (le dernier jour de chaque mois).
@@ -15,9 +15,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2_contingency
 
-from settings.params import (TYPE_PANNE, TYPE_PREVENTIF, FENETRES, JOURS_JAMAIS, FEATURES_CAT, H_MAX,
-                             TROU_DEBUT, TROU_FIN, COUPURES_TRAIN, FIN_OBS_TRAIN, COUPURES_VAL, FIN_OBS_VAL,
-                             COUPURES_TEST, FIN_OBS_TEST, DUREE, EVENEMENT)
+from settings.params import (TYPE_PANNE, TYPE_PREVENTIF, FENETRES, JOURS_JAMAIS, RYTHME_INCONNU,
+                             COLONNES_DESCRIPTION, H_MAX, DEBUT, TROU_DEBUT, TROU_FIN, COUPURES_TRAIN, FIN_OBS_TRAIN,
+                             COUPURES_VAL, FIN_OBS_VAL, COUPURES_TEST, FIN_OBS_TEST, COUPURES_DATASET, FIN, DUREE,
+                             EVENEMENT, FENETRES_GLISSANTES)
 from src.data.preprocess import est_exclu
 from src.utils.logger import logger
 
@@ -29,33 +30,40 @@ R = "date_realisation"
 # 1. Variables à une date de coupure
 # ----------------------------------------------------------------------------
 def ot_visibles(ot, d):
-    """OT réalisés au plus tard le jour d et déjà saisis le jour d."""
+    """OT réalisés au plus tard le jour d ET déjà saisis le jour d : tout ce que la GMAO savait le jour d."""
     return ot[(ot[R] <= d) & (ot["date_connue"] <= d)]
 
 
 def variables_a_date(ot, d):
-    """Une ligne par équipement connu le jour d, avec ses variables calculées sur les OT visibles."""
+    """Une ligne par équipement connu le jour d (au moins un OT visible), avec ses variables calculées
+    uniquement sur les OT visibles le jour d. "Jamais" veut dire "pas depuis le 01/01/2019"."""
     d = pd.Timestamp(d)
-    v = ot_visibles(ot, d)
+    v = ot_visibles(ot, d).sort_values([EQ, "date_connue", R])      # ordre des dates : "dernière valeur connue"
     corr = v[v["typeIntervention"] == TYPE_PANNE]
     prev = v[v["typeIntervention"] == TYPE_PREVENTIF]
     jours = lambda n: pd.Timedelta(days=n)
+    age_corr = (d - corr[R]).dt.days                                  # âge de chaque panne visible (jours)
 
     res = pd.DataFrame(index=pd.Index(v[EQ].unique(), name=EQ))
     res["anciennete_jours"] = (d - v.groupby(EQ)["date_connue"].min()).dt.days
 
-    # Historique des pannes : nombre de correctifs sur 7, 30, 90, 365 jours, et depuis le début
+    # Historique des pannes : correctifs sur 7, 30, 90, 365 jours, et depuis 2019
     for w in FENETRES:
         res[f"n_corr_{w}j"] = corr[corr[R] > d - jours(w)].groupby(EQ).size()
     res["n_corr_total"] = corr.groupby(EQ).size()
+
+    # Décroissance : somme des exp(-âge / w) ; une panne d'hier vaut ~1, une panne de w jours vaut 0,37
+    for w in (90, 180, 365):
+        res[f"decay_{w}"] = np.exp(-age_corr / w).groupby(corr[EQ]).sum()
 
     # Maintenance préventive
     res["n_prev_365j"] = prev[prev[R] > d - jours(365)].groupby(EQ).size()
     res["n_prev_total"] = prev.groupby(EQ).size()
 
-    # Récence : jours depuis la dernière panne et le dernier préventif
+    # Récence : jours depuis la dernière panne, le dernier préventif, la dernière intervention (tout type)
     res["jours_depuis_corr"] = (d - corr.groupby(EQ)[R].max()).dt.days
     res["jours_depuis_prev"] = (d - prev.groupby(EQ)[R].max()).dt.days
+    res["jours_depuis_dernier_ot"] = (d - v.groupby(EQ)[R].max()).dt.days
 
     # Rythme des pannes : écart moyen (en jours) entre deux pannes connues
     gc = corr.groupby(EQ)[R]
@@ -66,20 +74,38 @@ def variables_a_date(ot, d):
     cout = corr[corr[R] > d - jours(365)].groupby(EQ)["coutMaintenance"].sum().clip(lower=0)
     res["log_cout_365j"] = np.log1p(cout)
 
-    # Descriptions de l'équipement : dernière valeur connue le jour d
-    for col in FEATURES_CAT + ["Equipement_Parent"]:
+    # Descriptions de l'équipement : dernière valeur connue le jour d (dans l'ordre des dates)
+    for col in COLONNES_DESCRIPTION + ["Equipement_Parent"]:
         res[col] = v.dropna(subset=[col]).groupby(EQ)[col].last()
 
-    # Pannes de l'équipement parent sur 90 jours (0 si pas de parent, ou parent absent du fichier)
     comptes = [f"n_corr_{w}j" for w in FENETRES] + ["n_corr_total", "n_prev_365j", "n_prev_total"]
     res[comptes] = res[comptes].fillna(0).astype(int)
-    res["parent_corr_90j"] = res["Equipement_Parent"].map(res["n_corr_90j"]).fillna(0).astype(int)
+    res[["decay_90", "decay_180", "decay_365"]] = res[["decay_90", "decay_180", "decay_365"]].fillna(0.0)
+    res["a_deja_eu_panne"] = (res["n_corr_total"] > 0).astype(int)
 
-    # Valeurs quand l'intervention n'a jamais eu lieu
-    res[["jours_depuis_corr", "jours_depuis_prev", "ecart_moyen_corr"]] = \
-        res[["jours_depuis_corr", "jours_depuis_prev", "ecart_moyen_corr"]].fillna(JOURS_JAMAIS)
+    # Régularité : jours depuis la dernière panne / écart moyen habituel (> 1 = "en retard" sur son rythme)
+    res["retard_relatif"] = (res["jours_depuis_corr"] / res["ecart_moyen_corr"].clip(lower=1)).clip(upper=50)
+    res["retard_relatif"] = res["retard_relatif"].where(res["n_corr_total"] >= 2, RYTHME_INCONNU)
+
+    # Voisinage : pannes du parent (90 j) et des équipements frères, même parent, sans l'équipement (30 j)
+    parent = res["Equipement_Parent"]
+    res["parent_corr_90j"] = parent.map(res["n_corr_90j"]).fillna(0).astype(int)
+    pannes_enfants = res.groupby("Equipement_Parent")["n_corr_30j"].sum()
+    res["freres_corr_30j"] = (parent.map(pannes_enfants).fillna(0) - res["n_corr_30j"].where(parent.notna(), 0)).astype(int)
+
+    # Taux par catégorie : part des AUTRES équipements de même famille et même fonction ayant eu une panne
+    # sur 90 jours (l'équipement lui-même est exclu) ; taux global si l'équipement est seul dans son groupe
+    cle = res["familleEquipement"].astype(object).fillna("INCONNU") + " | " + res["fonction"].astype(object).fillna("INCONNU")
+    a_panne = (res["n_corr_90j"] > 0).astype(int)
+    tot, nb = a_panne.groupby(cle).transform("sum"), a_panne.groupby(cle).transform("size")
+    res["taux_famille_fonction_90j"] = ((tot - a_panne) / (nb - 1)).where(nb > 1, a_panne.mean())
+
+    # Valeurs quand l'intervention n'a jamais eu lieu (depuis le 01/01/2019)
+    jamais = ["jours_depuis_corr", "jours_depuis_prev", "ecart_moyen_corr"]
+    res[jamais] = res[jamais].fillna(JOURS_JAMAIS)
     res["log_cout_365j"] = res["log_cout_365j"].fillna(0)
     res["mois"] = d.month
+    res["jours_historique"] = min((d - DEBUT).days + 1, 365)          # passé visible (plafonné à 365 jours)
 
     res = res.drop(columns="Equipement_Parent").reset_index()
     res.insert(1, "date_coupure", d)
@@ -95,8 +121,8 @@ def dates_coupure(debut, fin):
 def build_snapshots(ot, debut, fin):
     """Variables à chaque date de coupure entre debut et fin (une ligne par équipement et par date)."""
     snap = pd.concat([variables_a_date(ot, d) for d in dates_coupure(debut, fin)], ignore_index=True)
-    for col in FEATURES_CAT:                                  # mêmes catégories pour tous les ensembles
-        snap[col] = pd.Categorical(snap[col], categories=sorted(ot[col].dropna().unique()))
+    for col in COLONNES_DESCRIPTION:          # texte ; les catégories du modèle sont apprises sur l'entraînement
+        snap[col] = snap[col].astype("string")    # (Preparation), pas fixées ici
     snap["hors_perimetre"] = est_exclu(snap["familleEquipement"])
     return snap
 
@@ -114,8 +140,11 @@ def ajouter_cible(snap, ot, fin_obs, h_max=H_MAX):
         limite = min(d + pd.Timedelta(days=h_max), fin_obs)
         if d < TROU_DEBUT:
             limite = min(limite, TROU_DEBUT - pd.Timedelta(days=1))
+        if limite <= d:                      # aucun jour de suivi possible (ex. veille du trou d'extraction)
+            continue
         p = pannes[(pannes[R] > d) & (pannes[R] <= limite)]
-        prochaine = g[EQ].map(p.groupby(EQ)[R].min())
+        premiere = p.groupby(EQ)[R].min().to_dict()                     # première panne de chaque équipement
+        prochaine = pd.to_datetime(g[EQ].astype(object).map(premiere))
         g = g.copy()
         g[EVENEMENT] = prochaine.notna().astype(int)
         g[DUREE] = np.where(prochaine.notna(), (prochaine - d).dt.days, (limite - d).days).astype(int)
@@ -135,15 +164,75 @@ def etiquette_horizon(df, h):
 # ----------------------------------------------------------------------------
 # 3. Découpage temporel
 # ----------------------------------------------------------------------------
-def construire_ensembles(ot):
-    """Entraînement, validation et test, chacun avec sa cible (duree, evenement)."""
-    ensembles = {}
-    for nom, (debut, fin), fin_obs in [("train", COUPURES_TRAIN, FIN_OBS_TRAIN),
-                                       ("val", COUPURES_VAL, FIN_OBS_VAL),
-                                       ("test", COUPURES_TEST, FIN_OBS_TEST)]:
-        ensembles[nom] = ajouter_cible(build_snapshots(ot, debut, fin), ot, fin_obs)
-        logger.info(f"{nom} : {len(ensembles[nom]):,} lignes, {ensembles[nom]['date_coupure'].nunique()} dates de coupure")
-    return ensembles
+def construire_dataset(ot):
+    """Le DataFrame du feature engineering : une ligne = un équipement à une fin de mois, de janvier 2019
+    à décembre 2025, avec ses variables et sa cible suivie jusqu'à la fin des données (FIN, sans traverser
+    le trou de juin-juillet 2025). Le splitting raccourcit ensuite le suivi de chaque ensemble (recensurer)."""
+    debut, fin = COUPURES_DATASET
+    out = ajouter_cible(build_snapshots(ot, debut, fin), ot, FIN)
+    logger.info(f"dataset : {len(out):,} lignes, {out[EQ].nunique():,} équipements, "
+                f"{out['date_coupure'].nunique()} dates de coupure")
+    return out
+
+
+ENSEMBLES = {"train": (COUPURES_TRAIN, FIN_OBS_TRAIN), "val": (COUPURES_VAL, FIN_OBS_VAL),
+             "test": (COUPURES_TEST, FIN_OBS_TEST)}
+
+
+def decouper(dataset):
+    """Splitting : coupe le dataset en entraînement, validation et test selon les dates de coupure
+    (70 / 15 / 15 % des lignes, dans l'ordre du temps), puis raccourcit le suivi de chaque ensemble à sa
+    fin d'observation : la cible d'une ligne ne regarde jamais la période de l'ensemble suivant."""
+    out = {}
+    for nom, ((debut, fin), fin_obs) in ENSEMBLES.items():
+        part = dataset[dataset["date_coupure"].between(pd.Timestamp(debut), pd.Timestamp(fin))]
+        out[nom] = recensurer(part, fin_obs)
+        logger.info(f"{nom} : {len(out[nom]):,} lignes, {out[nom]['date_coupure'].nunique()} dates de coupure")
+    return out
+
+
+def ensemble_train_val(dataset):
+    """Entraînement + validation réunis (modèle final) : suivi raccourci à la fin d'observation de la
+    validation. Le test commence après : aucune fuite vers le test."""
+    part = dataset[dataset["date_coupure"] <= pd.Timestamp(COUPURES_VAL[1])]
+    return recensurer(part, FIN_OBS_VAL)
+
+
+def proportions_ensembles(ensembles, ot):
+    """Contrôle du splitting, sans rien modifier : pour chaque ensemble, lignes, équipements, OT de sa
+    période (correctifs / non correctifs) et risque de panne à 30 jours (équipements du réseau)."""
+    bornes = {"train": (None, FIN_OBS_TRAIN), "val": (FIN_OBS_TRAIN, FIN_OBS_VAL), "test": (FIN_OBS_VAL, FIN_OBS_TEST)}
+    ot_reseau = ot[~est_exclu(ot["familleEquipement"])]
+    total = sum(int((~d["hors_perimetre"]).sum()) for d in ensembles.values())
+    lignes = []
+    for nom, d in ensembles.items():
+        reel = d[~d["hors_perimetre"]]
+        a, b = bornes[nom]
+        periode = ot_reseau[(ot_reseau[R] <= pd.Timestamp(b)) & ((ot_reseau[R] > pd.Timestamp(a)) if a else True)]
+        corr = int((periode["typeIntervention"] == TYPE_PANNE).sum())
+        p30 = etiquette_horizon(reel, 30)
+        lignes.append({"ensemble": nom, "dates": d["date_coupure"].nunique(),
+                       "de": d["date_coupure"].min().date(), "à": d["date_coupure"].max().date(),
+                       "lignes (réseau)": len(reel), "% des lignes": round(100 * len(reel) / total, 1),
+                       "équipements": reel[EQ].nunique(), "OT de la période": len(periode),
+                       "correctifs": corr, "non correctifs": len(periode) - corr,
+                       "% correctifs": round(100 * corr / max(len(periode), 1), 1),
+                       "lignes avec panne ≤ 30 j": int(p30.sum()),
+                       "risque de panne à 30 j (%)": round(100 * proba_panne(kaplan_meier(reel[DUREE], reel[EVENEMENT]), 30), 2)})
+    return pd.DataFrame(lignes).set_index("ensemble")
+
+
+def recensurer(df, fin_obs):
+    """Raccourcit le suivi à une fin d'observation plus précoce, sans relire les OT.
+    La première panne après d est connue jusqu'à l'ancienne limite ; si elle tombe après fin_obs,
+    la ligne devient censurée à fin_obs. Les lignes dont la date de coupure est >= fin_obs sont retirées."""
+    fin_obs = pd.Timestamp(fin_obs)
+    df = df[df["date_coupure"] < fin_obs].copy()
+    reste = (fin_obs - df["date_coupure"]).dt.days                # jours disponibles avant fin_obs
+    garde = (df[EVENEMENT] == 1) & (df[DUREE] <= reste)
+    df[EVENEMENT] = garde.astype(int)
+    df[DUREE] = np.where(garde, df[DUREE], np.minimum(df[DUREE], reste)).astype(int)
+    return df.reset_index(drop=True)
 
 
 # ----------------------------------------------------------------------------
@@ -189,28 +278,149 @@ def correlation_cible(df, variables, cible):
     return c.reindex(c.abs().sort_values(ascending=False).index)
 
 
+def c_index_univarie(df, variables, duree=DUREE, evenement=EVENEMENT):
+    """Pertinence de chaque variable SEULE pour la survie : C-index de Harrell en utilisant la variable
+    comme score de risque. Si la variable va "à l'envers" (plus grande = panne plus tardive), on retourne
+    le sens : C = max(c, 1 - c). 0,5 = aucune information. Variables catégorielles : le score est le taux
+    de panne observé de leur modalité. Renvoie un tableau trié (C-index, sens)."""
+    from lifelines.utils import concordance_index
+    lignes = []
+    for v in variables:
+        x = df[v]
+        if not pd.api.types.is_numeric_dtype(x):
+            x = x.astype(object).fillna("INCONNU")
+            x = x.map(df.groupby(x)[evenement].mean())
+        c = concordance_index(df[duree], -x.to_numpy(float), df[evenement])   # risque élevé = panne tôt
+        lignes.append({"variable": v, "c_index_univarie": max(c, 1 - c),
+                       "sens": "plus grand = panne plus tôt" if c >= 0.5 else "plus grand = panne plus tard"})
+    return pd.DataFrame(lignes).set_index("variable").sort_values("c_index_univarie", ascending=False)
+
+
 def paires_redondantes(matrice, seuil):
-    """Paires de variables dont la corrélation (en valeur absolue) dépasse le seuil."""
+    """Paires de variables dont l'association (en valeur absolue) dépasse le seuil."""
     m = matrice.abs()
     haut = m.where(np.triu(np.ones(m.shape, dtype=bool), 1)).stack()
     p = haut[haut > seuil].sort_values(ascending=False).reset_index()
-    p.columns = ["variable_1", "variable_2", "correlation"]
-    p["correlation"] = [matrice.loc[a, b] for a, b in zip(p["variable_1"], p["variable_2"])]
+    p.columns = ["variable_1", "variable_2", "association"]
+    p["association"] = [matrice.loc[a, b] for a, b in zip(p["variable_1"], p["variable_2"])]
     return p
 
 
-def regle_redondance(paires, corr_cible):
-    """Pour chaque paire redondante (de la plus corrélée à la moins), on garde la variable la plus liée
-    à la cible et on retire l'autre. Une paire dont une variable est déjà retirée n'est plus traitée.
-    Renvoie (tableau des décisions, liste des variables retirées)."""
-    retirees, lignes = set(), []
-    for _, r in paires.iterrows():
-        a, b = r["variable_1"], r["variable_2"]
-        if a in retirees or b in retirees:
-            lignes.append({**r, "gardée": "-", "retirée": "-", "remarque": "déjà traitée"})
+def regle_redondance(matrice, pertinence, seuil, variables=None, imposees=()):
+    """Règle des 0,85 (pour Cox). On parcourt les variables de la plus pertinente à la moins pertinente
+    (meilleur C-index univarié d'abord ; les variables imposées passent en premier) et on garde une variable
+    seulement si son association (en valeur absolue) avec CHAQUE variable déjà gardée est au plus égale au
+    seuil. Ainsi, chaque variable retirée est redondante avec une variable gardée plus pertinente.
+    variables : si donné, la règle ne s'applique qu'à ces variables (appliquée APRÈS l'ablation).
+    Renvoie (tableau des variables retirées et de la variable gardée qui les rend redondantes, liste retirée)."""
+    cand = [v for v in matrice.columns if variables is None or v in variables]
+    ordre = sorted(cand, key=lambda v: (v not in imposees, -pertinence[v]))
+    gardees, lignes = [], []
+    for v in ordre:
+        assoc = matrice.loc[v, gardees].abs() if gardees else pd.Series(dtype=float)
+        trop = assoc[assoc > seuil]
+        if v in imposees or trop.empty:
+            gardees.append(v)
             continue
-        garde, retire = (a, b) if abs(corr_cible[a]) >= abs(corr_cible[b]) else (b, a)
-        retirees.add(retire)
-        lignes.append({**r, "gardée": garde, "retirée": retire,
-                       "remarque": f"|corr. avec la cible| {abs(corr_cible[garde]):.3f} contre {abs(corr_cible[retire]):.3f}"})
-    return pd.DataFrame(lignes), sorted(retirees)
+        cause = trop.idxmax()
+        lignes.append({"retirée": v, "C-index univarié": pertinence[v], "redondante avec (gardée)": cause,
+                       "C-index univarié de la gardée": pertinence[cause], "association": matrice.loc[v, cause]})
+    cols = ["retirée", "C-index univarié", "redondante avec (gardée)", "C-index univarié de la gardée", "association"]
+    return pd.DataFrame(lignes, columns=cols), [l["retirée"] for l in lignes]
+
+
+# ----------------------------------------------------------------------------
+# 6. Contrôles anti-fuite
+# ----------------------------------------------------------------------------
+def recalcul_a_la_main(ot, variables, d, codes):
+    """Recalcule, avec des boucles simples et uniquement les OT réalisés ET saisis au plus tard le jour d,
+    quelques variables pour quelques équipements, et les compare à variables_a_date.
+    Renvoie un tableau : une ligne par équipement, une colonne par variable (True = identique)."""
+    d = pd.Timestamp(d)
+    lignes = []
+    for code in codes:
+        o = ot[(ot[EQ] == code) & (ot[R] <= d) & (ot["date_connue"] <= d)]
+        c = o[o["typeIntervention"] == TYPE_PANNE]
+        age = [(d - x).days for x in c[R]]
+        attendu = {
+            "n_corr_30j": sum(a < 30 for a in age),
+            "n_corr_365j": sum(a < 365 for a in age),
+            "decay_90": sum(np.exp(-a / 90) for a in age),
+            "decay_365": sum(np.exp(-a / 365) for a in age),
+            "jours_depuis_corr": min(age) if age else JOURS_JAMAIS,
+            "jours_depuis_dernier_ot": min((d - x).days for x in o[R]),
+            "a_deja_eu_panne": int(len(age) > 0),
+            "retard_relatif": (min(min(age) / max((max(age) - min(age)) / (len(age) - 1), 1), 50)
+                               if len(age) >= 2 else RYTHME_INCONNU),
+        }
+        ligne = variables[variables[EQ] == code].iloc[0]
+        lignes.append({EQ: code, **{k: bool(np.isclose(ligne[k], val)) for k, val in attendu.items()}})
+    return pd.DataFrame(lignes).set_index(EQ)
+
+
+def test_invariance_futur(ot, d, graine=0):
+    """Les variables du jour d ne doivent pas changer quand on modifie ce qui n'est pas encore visible :
+      1. on supprime tous les OT non visibles le jour d (réalisés après d, ou saisis après d) ;
+      2. on ajoute 500 fausses pannes futures (réalisées après d) sur des équipements existants ;
+      3. on change la famille, la fonction et le parent de tous les OT futurs.
+    Renvoie un dictionnaire : nom du test -> identique (True / False), et le nombre d'OT concernés."""
+    d = pd.Timestamp(d)
+    ref = variables_a_date(ot, d).set_index(EQ).sort_index()
+    visibles = ot_visibles(ot, d)
+    futurs = ot.drop(visibles.index)
+    rng = np.random.default_rng(graine)
+    faux = ot.sample(500, random_state=graine).copy()
+    faux["typeIntervention"] = TYPE_PANNE
+    faux[R] = d + pd.to_timedelta(rng.integers(1, 200, len(faux)), unit="D")
+    faux["date_connue"] = faux[R]                    # règle de prepare : connu = le plus tardif (réalisé, saisi)
+    modifie = ot.copy()
+    masque = modifie.index.isin(futurs.index)
+    for col in ["familleEquipement", "fonction", "Equipement_Parent"]:
+        modifie[col] = modifie[col].astype(object)
+        modifie.loc[masque, col] = "MODIFIE"
+    essais = {"OT non visibles supprimés": visibles,
+              "fausses pannes futures ajoutées": pd.concat([ot, faux], ignore_index=True),
+              "descriptions des OT futurs modifiées": modifie}
+    out = {}
+    for nom, o in essais.items():
+        autre = variables_a_date(o, d).set_index(EQ).sort_index()
+        try:
+            pd.testing.assert_frame_equal(ref, autre, check_dtype=False)
+            out[nom] = True
+        except AssertionError:
+            out[nom] = False
+    out["OT non visibles le jour d"] = len(futurs)
+    return out
+
+
+def controle_cible(dataset, ot, n=200, graine=0):
+    """Recalcule la cible à la main pour n lignes tirées au hasard : première panne strictement après la
+    date de coupure, dans la limite du suivi. Renvoie le nombre de lignes vérifiées et d'erreurs."""
+    corr = ot[ot["typeIntervention"] == TYPE_PANNE]
+    erreurs = 0
+    ech = dataset.sample(n, random_state=graine)
+    for _, r in ech.iterrows():
+        d = r["date_coupure"]
+        limite = min(d + pd.Timedelta(days=H_MAX), FIN)
+        if d < TROU_DEBUT:
+            limite = min(limite, TROU_DEBUT - pd.Timedelta(days=1))
+        p = corr.loc[(corr[EQ] == r[EQ]) & (corr[R] > d) & (corr[R] <= limite), R]
+        ev, du = (1, (p.min() - d).days) if len(p) else (0, (limite - d).days)
+        erreurs += (ev != r[EVENEMENT]) or (du != r[DUREE])
+    return {"lignes vérifiées": n, "erreurs": int(erreurs)}
+
+
+# ----------------------------------------------------------------------------
+# 7. Validation glissante
+# ----------------------------------------------------------------------------
+def fenetres_glissantes(train, fenetres=FENETRES_GLISSANTES):
+    """Découpe l'entraînement en fenêtres (apprentissage, évaluation), dans l'ordre du temps.
+    Apprentissage : coupures avant le début de la fenêtre, suivi arrêté au début de la fenêtre.
+    Évaluation : coupures de la fenêtre, suivies jusqu'à sa fin d'observation."""
+    out = []
+    for debut, fin, fin_obs in fenetres:
+        debut, fin = pd.Timestamp(debut), pd.Timestamp(fin)
+        app = recensurer(train[train["date_coupure"] < debut], debut)
+        eva = recensurer(train[train["date_coupure"].between(debut, fin)], fin_obs)
+        out.append({"nom": f"{debut:%m/%Y} → {fin:%m/%Y}", "app": app, "eva": eva})
+    return out

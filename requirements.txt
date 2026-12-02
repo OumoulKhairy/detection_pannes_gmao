@@ -1,11 +1,11 @@
-# Projet "Détection de pannes avec la GMAO" - bibliothèques
-# Installation (dans le venv) : python -m pip install -r requirements.txt
+# Projet "Détection de pannes avec la GMAO" - bibliothèques Python (3.13)
+# Installation, dans l'environnement activé : python -m pip install -r requirements.txt
 
 # Données
 pandas>=2.2
 numpy>=1.26
 openpyxl>=3.1          # lecture de FaitOT.xlsx
-pyarrow>=15.0          # sauvegarde train / val / test en Parquet
+pyarrow>=15.0          # train / val / test en Parquet
 
 # Graphiques
 matplotlib>=3.8
@@ -16,8 +16,25 @@ missingno>=0.5
 # Statistiques et modèles
 scipy>=1.11
 scikit-learn>=1.5
-lightgbm>=4.3
+lifelines>=0.29        # modèle de Cox
+scikit-survival>=0.23  # Random Survival Forest, métriques de survie
+xgboost>=2.1           # XGBoost survie
+joblib>=1.4            # sauvegarde du prédicteur
+
+# MLOps
+mlflow>=3.0            # suivi des expériences, enregistrement du modèle
+optuna>=4.0            # réglage des hyperparamètres
+
+# Forecasting
+statsmodels>=0.14      # lissage exponentiel, SARIMA
+
+# API
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27            # client de test de l'API
+pytest>=8.0
 
 # Notebooks
 ipykernel>=6.29
-nbformat>=5.9          # nécessaire à l'affichage Plotly dans les notebooks
+nbformat>=5.9          # affichage Plotly dans les notebooks
+nbstripout>=0.7        # retire les sorties des notebooks avant chaque commit
