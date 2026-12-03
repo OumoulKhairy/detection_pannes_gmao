@@ -5,7 +5,6 @@
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![scikit-survival](https://img.shields.io/badge/scikit--survival-Random%20Survival%20Forest-F7931E)
 ![MLflow](https://img.shields.io/badge/MLflow-suivi%20des%20expériences-0194E2?logo=mlflow&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 
 Projet de stage (Senelec) — Master 2 Génie Logiciel et Systèmes d'Information, ESP / UCAD.
 
@@ -20,9 +19,8 @@ Projet de stage (Senelec) — Master 2 Génie Logiciel et Systèmes d'Informatio
 6. [Organisation du dépôt](#6-organisation-du-dépôt)
 7. [Installation](#7-installation)
 8. [Utilisation](#8-utilisation)
-9. [Ce que fournit l'API](#9-ce-que-fournit-lapi)
-10. [Données et confidentialité](#10-données-et-confidentialité)
-11. [Limites et suite](#11-limites-et-suite)
+9. [Données et confidentialité](#9-données-et-confidentialité)
+10. [Limites et suite](#10-limites-et-suite)
 
 ---
 
@@ -37,7 +35,7 @@ Les équipes de maintenance interviennent surtout **après** les pannes (OT corr
 
 ## 2. La réponse en une phrase
 
-Un **modèle de survie** (Random Survival Forest) apprend, à partir du passé de chaque équipement, la courbe de probabilité de sa prochaine panne jour par jour ; une **API FastAPI** sert ces prévisions : classement des équipements à risque sur une période, calendrier des pannes attendues et prévisions par zone.
+Un **modèle de survie** (Random Survival Forest) apprend, à partir du passé de chaque équipement, la courbe de probabilité de sa prochaine panne jour par jour ; un seul modèle donne le risque à n'importe quel horizon, le délai attendu avant la prochaine panne et la prévision du nombre de pannes par zone et par mois.
 
 ## 3. Résultats
 
@@ -65,7 +63,6 @@ flowchart LR
     F --> G[03<br/>Interprétabilité]
     F --> H[04<br/>Forecasting]
     F --> I[(predicteur_pannes.pkl)]
-    I --> J[API FastAPI]
 ```
 
 | Étape | Ce qu'on fait | Point clé |
@@ -90,14 +87,14 @@ flowchart LR
         N[notebooks 01 → 04] --> P[(models/<br/>predicteur_pannes.pkl)]
         N --> M[(MLflow<br/>expériences)]
     end
-    subgraph Service [Service]
-        P --> API[API FastAPI<br/>localhost:8000]
-        O[(FaitOT.xlsx)] --> API
+    subgraph Exploitation [Exploitation du modèle]
+        P --> I3[03<br/>Interprétabilité]
+        P --> F4[04<br/>Forecasting]
     end
 ```
 
 - **Les notebooks** produisent un seul objet : le prédicteur (`predicteur_pannes.pkl`), qui contient le modèle, la préparation des variables, les seuils d'alerte et les explications.
-- **L'API** charge ce prédicteur et les OT au démarrage, calcule les variables de tous les équipements à la date de référence (31/01/2026), puis leurs courbes de survie sur 365 jours.
+- **Les notebooks 03 et 04** rechargent ce prédicteur pour expliquer le modèle et prévoir les pannes à partir de la fin des données (31/01/2026).
 
 ## 6. Organisation du dépôt
 
@@ -106,14 +103,13 @@ detection-pannes-gmao/
 ├── README.md                 ← cette page
 ├── requirements.txt          ← bibliothèques Python
 ├── settings/params.py        ← TOUS les paramètres (dates, variables, seuils, chemins)
-├── src/                      ← le code réutilisable, importé par les notebooks et l'API
+├── src/                      ← le code réutilisable, importé par les notebooks
 │   ├── data/                 ←   chargement et nettoyage des OT
 │   ├── features/             ←   variables, cible, découpage, sélection
 │   ├── models/               ←   modèles de survie, métriques, Optuna, MLflow, prédicteur
 │   ├── forecasting/          ←   séries mensuelles, SARIMA, courbes de prévision
 │   └── utils/                ←   logger, graphiques, statistiques
 ├── notebooks/                ← les étapes du projet, à exécuter dans l'ordre (01_01 → 04)
-├── api/                      ← API FastAPI + tests
 ├── docs/                     ← méthode détaillée, fiche des décisions
 ├── scripts/                  ← vérification avant chaque push
 ├── data/                     ← (vide sur GitHub) emplacement de FaitOT.xlsx
@@ -146,7 +142,7 @@ Placer ensuite `FaitOT.xlsx` dans `data/raw/` (voir [data/README.md](data/README
 
 ### 8.1 Notebooks (entraînement)
 Exécuter les notebooks **dans l'ordre** : voir [notebooks/README.md](notebooks/README.md) (durées et fichiers produits).
-Le notebook `02_modeling` crée `models/predicteur_pannes.pkl`, nécessaire à l'API.
+Le notebook `02_modeling` crée `models/predicteur_pannes.pkl` (le modèle final), utilisé par les notebooks 03 et 04.
 
 ### 8.2 Suivi des expériences (MLflow)
 ```bash
@@ -154,36 +150,7 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 puis ouvrir http://localhost:5000.
 
-### 8.3 API
-Depuis la racine du projet :
-```bash
-uvicorn api.main:app --reload
-```
-Documentation interactive : **http://localhost:8000/docs** — détail des routes dans [api/README.md](api/README.md).
-
-### 8.4 Tests
-```bash
-pytest api/tests -q
-```
-
-## 9. Ce que fournit l'API
-
-L'API fait une **prévision dans le temps** : les données s'arrêtent au 31/01/2026, et elle prévoit les pannes des 12 mois suivants (01/02/2026 → 31/01/2027).
-
-| Besoin | Route |
-|---|---|
-| Risque d'un équipement, date de panne attendue, raisons du risque, courbe de risque sur l'année, historique | `GET /predict/{code}` |
-| Équipements les plus susceptibles de tomber en panne sur une période (ex. avril 2026), filtres famille / zone | `GET /classement` |
-| Équipements attendus en panne jour par jour dans un mois | `GET /calendrier` |
-| Pannes attendues par zone et par mois | `GET /forecast/zones-mois` |
-| Totaux attendus par zone, famille ou fonction ; courbe mois par mois | `GET /forecast`, `GET /forecast/courbe` |
-| Prévu contre réel sur la période de test | `GET /forecast/validation` |
-
-Liste complète et exemples : [api/README.md](api/README.md).
-
-> La **date de panne attendue** est le jour où la probabilité de panne de l'équipement atteint 50 % : c'est une estimation, pas une certitude.
-
-## 10. Données et confidentialité
+## 9. Données et confidentialité
 
 Les données appartiennent à la **Senelec** et **ne sont jamais versionnées** :
 - `data/`, `models/`, `reports/`, `mlruns/`, `mlflow.db` sont exclus par le `.gitignore` ;
@@ -192,7 +159,7 @@ Les données appartiennent à la **Senelec** et **ne sont jamais versionnées** 
 
 Sans `FaitOT.xlsx`, le code peut être lu mais pas exécuté.
 
-## 11. Limites et suite
+## 10. Limites et suite
 
 **Limites**
 - Les données s'arrêtent au 31/01/2026 : la plateforme prévoit à partir de cette date (une nouvelle extraction GMAO suffirait à la mettre à jour, sans réentraîner).
@@ -201,7 +168,7 @@ Sans `FaitOT.xlsx`, le code peut être lu mais pas exécuté.
 
 **Suite possible**
 - Ajouter le référentiel équipements et les feeders si l'encadrant les fournit.
-- Conteneuriser l'API (Docker).
+- Mettre le modèle en service (API FastAPI, conteneur Docker).
 - Réentraînement mensuel automatique, suivi dans MLflow (MLOps).
 
 ---
